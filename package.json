@@ -12,11 +12,12 @@
   "license": "MIT",
   "private": false,
   "files": [
-    "**/*.ts",
-    "**/*.js",
-    "**/*.js.map",
-    "!tests/**",
-    "!node_modules/**",
+    "*.ts",
+    "*.js",
+    "*.js.map",
+    "Rules/*.ts",
+    "Rules/*.js",
+    "Rules/*.js.map",
     "README.md",
     "LICENSE"
   ],
@@ -28,6 +29,21 @@
     "ts:compile": "tsc --build tsconfig.json"
   },
   "devDependencies": {
+    "@civ-clone/base-unit-healing": "^0.1.1",
+    "@civ-clone/core-city": "^0.1.28",
+    "@civ-clone/core-game": "^0.1.20",
+    "@civ-clone/core-player": "^0.1.10",
+    "@civ-clone/core-rule": "^0.1.12",
+    "@civ-clone/core-save-game": "^0.1.26",
+    "@civ-clone/core-terrain": "^0.1.0",
+    "@civ-clone/core-territory": "^0.1.2",
+    "@civ-clone/core-unit": "^0.1.33",
+    "@civ-clone/core-unit-improvement": "^0.1.3",
+    "@civ-clone/core-unit-promotion": "^0.1.0",
+    "@civ-clone/core-unit-transport": "^0.1.10",
+    "@civ-clone/core-world": "^0.1.27",
+    "@civ-clone/core-world-generator": "^0.1.0",
+    "@civ-clone/core-yield": "^0.1.6",
     "@types/chai": "^4.0.0",
     "@types/mocha": "^10.0.0",
     "@types/node": "^16.0.0",
@@ -36,5 +52,17 @@
     "prettier": "^2.8.8",
     "ts-mocha": "^10.0.0",
     "typescript": "^4.0.0"
+  },
+  "peerDependencies": {
+    "@civ-clone/base-unit-healing": "^0.1.1",
+    "@civ-clone/core-city": "^0.1.28",
+    "@civ-clone/core-game": "^0.1.20",
+    "@civ-clone/core-player": "^0.1.10",
+    "@civ-clone/core-rule": "^0.1.12",
+    "@civ-clone/core-territory": "^0.1.2",
+    "@civ-clone/core-unit": "^0.1.33",
+    "@civ-clone/core-unit-promotion": "^0.1.0",
+    "@civ-clone/core-unit-transport": "^0.1.10",
+    "@civ-clone/core-world": "^0.1.27"
   }
 }
