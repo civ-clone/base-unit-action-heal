@@ -123,6 +123,8 @@ const setUp = ({ hitPoints = true, seaFrom = 20 } = {}) => {
   return { at, city, enemy, game, player, turnStart, unit, yieldFor };
 };
 
+const idOf = (unit: Unit): string => (unit as unknown as { id(): string }).id();
+
 const healActionOf = (unit: Unit): HealUnit | undefined =>
   unit
     .actions(unit.tile())
@@ -433,7 +435,8 @@ describe('a healing unit, saved', (): void => {
 
     const [restored] = loaded.units
       .entries()
-      .filter((candidate: Unit): boolean => candidate.id() === healer.id());
+      // `id` is core-data-object's, which a fresh install can resolve apart from the copy core-unit's types see.
+      .filter((candidate: Unit): boolean => idOf(candidate) === idOf(healer));
 
     expect(restored.busy()).to.be.instanceOf(Healing);
     expect(restored.active()).to.false;
