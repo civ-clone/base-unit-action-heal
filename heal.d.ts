@@ -1,6 +1,7 @@
 import { Action as UnitActionRule } from '@civ-clone/core-unit/Rules/Action';
 import Game from '@civ-clone/core-game/Game';
 import Moved from '@civ-clone/core-unit/Rules/Moved';
+import Player from '@civ-clone/core-player/Player';
 import TurnStart from '@civ-clone/core-player/Rules/TurnStart';
 import Unit from '@civ-clone/core-unit/Unit';
 /** What the Heal order reads of a game. */
@@ -8,6 +9,7 @@ export type HealGame = Pick<
   Game,
   | 'availableCityBuildItems'
   | 'cities'
+  | 'interactions'
   | 'landMasses'
   | 'rules'
   | 'transports'
@@ -24,7 +26,11 @@ export declare const DEFAULT_FRIENDLY_STEPS = 2;
 export declare const DEFAULT_IN_CITY_MULTIPLIER = 2;
 /** A step heals a tenth of a unit's hit points. */
 export declare const DEFAULT_STEPS_PER_MAXIMUM = 10;
-/** Whether `unit` is on its player's own ground: in their territory, or within `distance` of one of their cities. */
+/**
+ * Whether `unit` is on its player's own ground: in their territory, or within `distance` of one of their cities. On
+ *  land that is a city on the same land mass; at sea (a tile with no land mass), any of their cities, so a ship beside
+ *  its own city counts.
+ */
 export declare const onFriendlyGround: (
   game: HealGame,
   unit: Unit,
@@ -49,7 +55,16 @@ export declare const defaultHealingRules: (
 export declare const healingRuleId: (
   game: Pick<HealGame, 'rules'>
 ) => string | null;
-/** Whether an enemy unit (one of another player's) is on a tile next to `unit`. */
+/**
+ * Whether `other` is `player`'s enemy: another player with no treaty in force with them (a ceasefire, peace or
+ *  alliance, as base-diplomacy's `treatyLevel` reads them). In a game without diplomacy, any other player.
+ */
+export declare const isEnemy: (
+  game: Pick<HealGame, 'interactions'>,
+  player: Player,
+  other: Player
+) => boolean;
+/** Whether an enemy unit (see `isEnemy`) is on a tile next to `unit`. */
 export declare const enemyBeside: (game: HealGame, unit: Unit) => boolean;
 /** Options for `healRules`. */
 export interface HealRuleOptions {
@@ -72,8 +87,10 @@ export interface HealRuleOptions {
  *
  * - in a game whose units have no hit points, nothing;
  * - otherwise, an action rule offering `HealUnit` on the unit's own tile to a damaged unit not already healing, with
- *   or without moves left; and a `TurnStart` rule, placed `After` the game's own healing rule, that wakes each of the
- *   player's healing units that has no damage left, or has an enemy beside it, as Sleep is woken;
+ *   or without moves left. Not to cargo, nor to a unit that needs fuel (base-unit-fuel's `Fuel`) away from where it
+ *   refuels, which would run out while it waited, nor, under the default healing, to a unit too small to heal by it;
+ * - and a `TurnStart` rule, placed `After` the game's own healing rule, that wakes each of the player's healing units
+ *   that has no damage left, or has an enemy (`isEnemy`) beside it, as Sleep is woken;
  * - and, in a game that heals none of its own (and names no healing rule as `after`), `defaultHealingRules` too.
  *
  * Heal takes over nothing of a game's own healing: it only holds the unit while that works. Register these after the
