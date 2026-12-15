@@ -1,6 +1,6 @@
 {
   "name": "@civ-clone/base-unit-action-heal",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The HealUnit order for civ-clone: a damaged unit is held in place until it has healed, in a game whose units have hit points, with default healing for a game that has none of its own.",
   "main": "index.js",
   "repository": "git@github.com:civ-clone/base-unit-action-heal.git",
