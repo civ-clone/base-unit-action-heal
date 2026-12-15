@@ -4,11 +4,21 @@ import {
   defaultHealingRules,
   enemyBeside,
   healRules,
+  isEnemy,
   healingRuleId,
   onFriendlyGround,
   registerHeal,
 } from '../heal';
 import City from '@civ-clone/core-city/City';
+import {
+  declareWar,
+  makePeace,
+} from '@civ-clone/base-diplomacy/lib/declareWar';
+import Criterion from '@civ-clone/core-rule/Criterion';
+import Fuel from '@civ-clone/base-unit-fuel/lib/Fuel';
+import Promotion from '@civ-clone/core-unit-promotion/Promotion';
+import { Refuel } from '@civ-clone/base-unit-fuel/lib/Rules';
+import { promotionHeal } from '@civ-clone/core-unit-promotion/effects';
 import CombatResolver from '@civ-clone/core-unit/Rules/CombatResolver';
 import Description from '@civ-clone/core-rule/Description';
 import Effect from '@civ-clone/core-rule/Effect';
@@ -37,8 +47,9 @@ import { registerClasses } from '@civ-clone/core-save-game/registerClasses';
 import { save } from '@civ-clone/core-save-game/save';
 import { expect } from 'chai';
 
-// A world 3 tiles high and 20 wide (it wraps east to west), all one land mass. Units have 10 hit points.
-const setUp = ({ hitPoints = true } = {}) => {
+// A world 3 tiles high and 20 wide (it wraps east to west), one land mass west of `seaFrom` (all of it by default), sea
+//  from there. Units have 10 hit points.
+const setUp = ({ hitPoints = true, seaFrom = 20 } = {}) => {
   const game = new Game(),
     world = new World(new Generator(3, 20)),
     tiles: Tile[] = [];
@@ -50,7 +61,9 @@ const setUp = ({ hitPoints = true } = {}) => {
   }
 
   world.register(...tiles);
-  game.landMasses.register(new LandMass(tiles));
+  game.landMasses.register(
+    new LandMass(tiles.filter((tile: Tile): boolean => tile.x() < seaFrom))
+  );
 
   const at = (x: number, y: number = 1): Tile => world.get(x, y),
     player = new Player(game.rules),
@@ -72,7 +85,19 @@ const setUp = ({ hitPoints = true } = {}) => {
     },
     turnStart = (who: Player = player): void => {
       game.rules.process(TurnStart, who);
-    };
+    },
+    // A yield rule for `subject` alone, registered after the setUp's, so its value wins.
+    yieldFor = (subject: Unit, Type: typeof YieldValue, value: number): void =>
+      game.rules.register(
+        new YieldRule(
+          new Criterion((unit: Unit): boolean => unit === subject),
+          new Effect((unit: Unit, unitYield: YieldValue): void => {
+            if (unitYield instanceof Type) {
+              unitYield.set(value);
+            }
+          })
+        )
+      );
 
   game.rules.register(
     new YieldRule(
@@ -89,11 +114,16 @@ const setUp = ({ hitPoints = true } = {}) => {
   );
 
   if (hitPoints) {
-    game.rules.register(new CombatResolver(new Effect(() => undefined)));
+    // A resolver that's only there to say units have hit points: it's never asked.
+    game.rules.register(
+      new CombatResolver(new Effect(() => undefined) as never)
+    );
   }
 
-  return { at, city, enemy, game, player, turnStart, unit };
+  return { at, city, enemy, game, player, turnStart, unit, yieldFor };
 };
+
+const idOf = (unit: Unit): string => (unit as unknown as { id(): string }).id();
 
 const healActionOf = (unit: Unit): HealUnit | undefined =>
   unit
@@ -307,6 +337,52 @@ describe('HealUnit', (): void => {
     expect(healActionOf(cargo)).to.undefined;
   });
 
+  it('should not be offered to a unit that needs fuel away from where it refuels', (): void => {
+    const { at, game, unit, yieldFor } = setUp(),
+      plane = unit(at(3), 4);
+
+    yieldFor(plane, Fuel, 1);
+    registerHeal(game);
+
+    expect(healActionOf(plane)).to.undefined;
+
+    game.rules.register(
+      new Refuel(
+        new Criterion((unit: Unit, tile: Tile): boolean => tile === at(3)),
+        new Effect((): boolean => true)
+      )
+    );
+
+    expect(healActionOf(plane)).to.be.instanceOf(HealUnit);
+  });
+
+  it('should not be offered, under the default healing, to a unit too small to heal by it', (): void => {
+    const { at, game, unit, yieldFor } = setUp(),
+      small = unit(at(3), 4);
+
+    yieldFor(small, HitPoints, 9);
+    registerHeal(game);
+
+    expect(healActionOf(small)).to.undefined;
+  });
+
+  it("should be offered to a unit with fewer than 10 hit points under the game's own healing", (): void => {
+    const { at, game, unit, yieldFor } = setUp(),
+      small = unit(at(3), 4);
+
+    yieldFor(small, HitPoints, 9);
+    game.rules.register(
+      new TurnStart(
+        'own:heal-units',
+        new Description({ type: 'heals_units' }),
+        new Effect(() => undefined)
+      )
+    );
+    registerHeal(game);
+
+    expect(healActionOf(small)).to.be.instanceOf(HealUnit);
+  });
+
   it('should hold the unit: inactive, no moves, busy, and not counted as a move', (): void => {
     const { at, game, unit } = setUp(),
       damaged = unit(at(3), 4),
@@ -359,7 +435,8 @@ describe('a healing unit, saved', (): void => {
 
     const [restored] = loaded.units
       .entries()
-      .filter((candidate: Unit): boolean => candidate.id() === healer.id());
+      // `id` is core-data-object's, which a fresh install can resolve apart from the copy core-unit's types see.
+      .filter((candidate: Unit): boolean => idOf(candidate) === idOf(healer));
 
     expect(restored.busy()).to.be.instanceOf(Healing);
     expect(restored.active()).to.false;
@@ -408,6 +485,39 @@ describe('waking', (): void => {
     expect(theirs.busy()).to.be.instanceOf(Healing);
   });
 
+  it('should not count a player with a treaty in force', (): void => {
+    const { at, enemy, game, player, turnStart, unit } = setUp(),
+      healer = unit(at(10), 9),
+      // All the declarations read and write.
+      diplomacy = {
+        interactionRegistry: game.interactions,
+        ruleRegistry: game.rules,
+      } as never;
+
+    unit(at(11), 0, enemy);
+    makePeace(diplomacy, player, enemy);
+    registerHeal(game);
+    healer.action(healActionOf(healer)!);
+
+    expect(isEnemy(game, player, enemy)).to.false;
+    expect(isEnemy(game, player, player)).to.false;
+    expect(enemyBeside(game, healer)).to.false;
+
+    turnStart(player);
+
+    expect(healer.busy()).to.be.instanceOf(Healing);
+
+    declareWar(diplomacy, enemy, player);
+
+    expect(isEnemy(game, player, enemy)).to.true;
+    expect(enemyBeside(game, healer)).to.true;
+
+    turnStart(player);
+
+    expect(healer.busy()).to.null;
+    expect(healer.active()).to.true;
+  });
+
   it('should not count a destroyed enemy', (): void => {
     const { at, enemy, game, unit } = setUp(),
       healer = unit(at(10), 9);
@@ -444,6 +554,48 @@ describe('defaultHealingRules', (): void => {
     ).to.eql([5, 7, 7, 8, 7]);
     expect(game.rules.getById('test:player/turn-start/heal-units')).to.not.be
       .undefined;
+  });
+
+  it('should count a ship at sea within 3 of its own city as on friendly ground', (): void => {
+    const { at, city, game, player, turnStart, unit } = setUp({
+        seaFrom: 13,
+      }),
+      near = unit(at(15), 9),
+      far = unit(at(16), 9);
+
+    city(at(12));
+    game.rules.register(...defaultHealingRules(game));
+
+    expect(onFriendlyGround(game, near)).to.true;
+    expect(onFriendlyGround(game, far)).to.false;
+
+    turnStart(player);
+
+    expect([near, far].map((unit) => unit.damage())).to.eql([7, 8]);
+  });
+
+  it("should add a promotion's healing, read from the game's own rules", (): void => {
+    class Medic extends Promotion {}
+
+    const { at, game, player, turnStart, unit } = setUp(),
+      medic = unit(at(9), 9);
+
+    game.unitImprovements.register(new Medic(medic));
+    game.rules.register(
+      promotionHeal(
+        { Promotion: Medic, steps: 1 },
+        {
+          unitImprovementRegistry: game.unitImprovements,
+          unitRegistry: game.units,
+        }
+      ),
+      ...defaultHealingRules(game)
+    );
+
+    turnStart(player);
+
+    // A step for resting outside, and one from the promotion.
+    expect(medic.damage()).to.equal(7);
   });
 
   it('should not heal a unit that moved', (): void => {

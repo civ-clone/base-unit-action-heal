@@ -8,12 +8,18 @@ import {
   hasHitPoints,
 } from '@civ-clone/core-unit-promotion/capabilities';
 import {
+  TreatyLevel,
+  treatyLevel,
+} from '@civ-clone/base-diplomacy/lib/treatyLevel';
+import { fuelRange, refuels } from '@civ-clone/base-unit-fuel/lib/fuelRules';
+import {
   healingRules,
   nearestOwnCity,
 } from '@civ-clone/base-unit-healing/lib/healingRules';
 import After from '@civ-clone/core-rule/Priorities/After';
 import Criterion from '@civ-clone/core-rule/Criterion';
 import Effect from '@civ-clone/core-rule/Effect';
+import City from '@civ-clone/core-city/City';
 import Game from '@civ-clone/core-game/Game';
 import HealUnit from './HealUnit';
 import Healing from './Rules/Healing';
@@ -31,6 +37,7 @@ export type HealGame = Pick<
   Game,
   | 'availableCityBuildItems'
   | 'cities'
+  | 'interactions'
   | 'landMasses'
   | 'rules'
   | 'transports'
@@ -53,14 +60,28 @@ export const DEFAULT_IN_CITY_MULTIPLIER = 2;
 /** A step heals a tenth of a unit's hit points. */
 export const DEFAULT_STEPS_PER_MAXIMUM = 10;
 
-/** Whether `unit` is on its player's own ground: in their territory, or within `distance` of one of their cities. */
+/**
+ * Whether `unit` is on its player's own ground: in their territory, or within `distance` of one of their cities. On
+ *  land that is a city on the same land mass; at sea (a tile with no land mass), any of their cities, so a ship beside
+ *  its own city counts.
+ */
 export const onFriendlyGround = (
   game: HealGame,
   unit: Unit,
   distance: number = DEFAULT_NEAR_CITY_DISTANCE
 ): boolean => {
-  if (holderOf(unit.tile()) === unit.player()) {
+  const tile = unit.tile();
+
+  if (holderOf(tile) === unit.player()) {
     return true;
+  }
+
+  if (game.landMasses.getByTile(tile) === null) {
+    return game.cities
+      .getByPlayer(unit.player())
+      .some(
+        (city: City): boolean => tile.distanceFrom(city.tile()) <= distance
+      );
   }
 
   const nearest = nearestOwnCity(game.cities, game.landMasses, unit);
@@ -83,6 +104,8 @@ export const defaultHealingRules = (
     {
       cityRegistry: game.cities,
       landMassRegistry: game.landMasses,
+      // So a promotion's healing (core-unit-promotion's `PromotionHealing`) is read from the game's own rules.
+      ruleRegistry: game.rules,
       unitImprovementRegistry: game.unitImprovements,
       unitRegistry: game.units,
     },
@@ -113,7 +136,20 @@ export const healingRuleId = (game: Pick<HealGame, 'rules'>): string | null =>
     )
     ?.id() ?? null;
 
-/** Whether an enemy unit (one of another player's) is on a tile next to `unit`. */
+/**
+ * Whether `other` is `player`'s enemy: another player with no treaty in force with them (a ceasefire, peace or
+ *  alliance, as base-diplomacy's `treatyLevel` reads them). In a game without diplomacy, any other player.
+ */
+export const isEnemy = (
+  game: Pick<HealGame, 'interactions'>,
+  player: Player,
+  other: Player
+): boolean =>
+  other !== player &&
+  treatyLevel({ interactionRegistry: game.interactions }, player, other) <
+    TreatyLevel.Ceasefire;
+
+/** Whether an enemy unit (see `isEnemy`) is on a tile next to `unit`. */
 export const enemyBeside = (game: HealGame, unit: Unit): boolean =>
   unit
     .tile()
@@ -123,7 +159,7 @@ export const enemyBeside = (game: HealGame, unit: Unit): boolean =>
         .getByTile(tile)
         .some(
           (other: Unit): boolean =>
-            !other.destroyed() && other.player() !== unit.player()
+            !other.destroyed() && isEnemy(game, unit.player(), other.player())
         )
     );
 
@@ -149,8 +185,10 @@ export interface HealRuleOptions {
  *
  * - in a game whose units have no hit points, nothing;
  * - otherwise, an action rule offering `HealUnit` on the unit's own tile to a damaged unit not already healing, with
- *   or without moves left; and a `TurnStart` rule, placed `After` the game's own healing rule, that wakes each of the
- *   player's healing units that has no damage left, or has an enemy beside it, as Sleep is woken;
+ *   or without moves left. Not to cargo, nor to a unit that needs fuel (base-unit-fuel's `Fuel`) away from where it
+ *   refuels, which would run out while it waited, nor, under the default healing, to a unit too small to heal by it;
+ * - and a `TurnStart` rule, placed `After` the game's own healing rule, that wakes each of the player's healing units
+ *   that has no damage left, or has an enemy (`isEnemy`) beside it, as Sleep is woken;
  * - and, in a game that heals none of its own (and names no healing rule as `after`), `defaultHealingRules` too.
  *
  * Heal takes over nothing of a game's own healing: it only holds the unit while that works. Register these after the
@@ -197,6 +235,18 @@ export const healRules = (
       new Criterion((unit: Unit): boolean => !(unit.busy() instanceof Healing)),
       // Not cargo aboard a transport, asleep or awake: it moves with the transport, so it would never heal.
       new Criterion((unit: Unit): boolean => !game.transports.hasUnit(unit)),
+      // Not a unit that would run out of fuel while it waited: one with a range, away from where it refuels.
+      new Criterion(
+        (unit: Unit): boolean =>
+          fuelRange(unit) <= 0 || refuels(game.rules, unit)
+      ),
+      // Not a unit the default healing can't heal: a step is a tenth of its hit points, truncated, so one with fewer
+      //  than 10 would heal none and be held for ever.
+      new Criterion(
+        (unit: Unit): boolean =>
+          defaults.length === 0 ||
+          Math.trunc(unit.hitPoints()[1] / DEFAULT_STEPS_PER_MAXIMUM) > 0
+      ),
       new Effect(
         (unit: Unit, to: Tile, from: Tile): HealUnit =>
           new HealUnit(from, to, unit, game.rules)
