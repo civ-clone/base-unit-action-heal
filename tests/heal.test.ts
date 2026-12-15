@@ -511,6 +511,11 @@ describe('waking', (): void => {
 
     expect(isEnemy(game, player, enemy)).to.true;
     expect(enemyBeside(game, healer)).to.true;
+
+    turnStart(player);
+
+    expect(healer.busy()).to.null;
+    expect(healer.active()).to.true;
   });
 
   it('should not count a destroyed enemy', (): void => {

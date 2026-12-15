@@ -16,7 +16,7 @@ called (core-unit-promotion's `hasHitPoints` and `hasHealing`), so call it after
   - `HealUnit` is offered on the unit's own tile to a damaged unit that isn't already healing or aboard a
     transport, with or without moves left. It isn't offered to a unit with a range (base-unit-fuel's `Fuel` yield) away
     from where it refuels (`refuels`), which would run out of fuel while it waited, nor, under the default healing, to a
-    unit with fewer than 10 hit points, which that heals none. Doing it makes the unit inactive with no moves left and busy `Healing`, as Sleep does. It isn't a move, so
+    unit with fewer than 10 hit points, which it would never heal. Doing it makes the unit inactive with no moves left and busy `Healing`, as Sleep does. It isn't a move, so
     the game's own healing applies to it as to any unit left where it is.
   - A `TurnStart` rule, placed `After` the game's own healing rule (the turn-start rule that says it heals units,
     `heals_units`, such as Civilization II's `civ2-unit:player/turn-start/heal-units`, or `after`), wakes each of the
