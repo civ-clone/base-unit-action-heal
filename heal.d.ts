@@ -55,9 +55,13 @@ export interface HealRuleOptions {
   /** The rules' ids are `<prefix>:<what>`: `base-unit-action-heal` by default. */
   prefix?: string;
   /**
-   * The id of the game's own rule that heals units at turn start, for the wake rule to come after: by default, the
-   *  turn-start rule that says it heals units (`heals_units`), as Civilization II's `civ2-unit:player/turn-start/
-   *  heal-units` does, or the default healing's.
+   * The id of the game's own rule that heals units at turn start, for the wake rule to come after. Naming one says the
+   *  game heals units, so no default healing is added. Without it: the turn-start rule that says it heals units
+   *  (`heals_units`), or the default healing's when the game has none.
+   *
+   * A game whose healing rule doesn't say so (Civilization II's `civ2-unit:player/turn-start/heal-units`, which
+   *  civ2-unit 0.1.23 re-describes without `heals_units`) passes its id here, or it would be given default healing as
+   *  well as its own.
    */
   after?: string;
 }
@@ -69,7 +73,7 @@ export interface HealRuleOptions {
  * - otherwise, an action rule offering `HealUnit` on the unit's own tile to a damaged unit not already healing, with
  *   or without moves left; and a `TurnStart` rule, placed `After` the game's own healing rule, that wakes each of the
  *   player's healing units that has no damage left, or has an enemy beside it, as Sleep is woken;
- * - and, in a game that heals none of its own, `defaultHealingRules` too.
+ * - and, in a game that heals none of its own (and names no healing rule as `after`), `defaultHealingRules` too.
  *
  * Heal takes over nothing of a game's own healing: it only holds the unit while that works. Register these after the
  *  game's own rules.

@@ -28,7 +28,12 @@ import World from '@civ-clone/core-world/World';
 import { Yield as YieldRule } from '@civ-clone/core-unit/Rules/Yield';
 import YieldValue from '@civ-clone/core-yield/Yield';
 import { instance as busyRegistryInstance } from '@civ-clone/core-unit/BusyRegistry';
+import Stowed from '@civ-clone/base-unit-action-embark/Busy/Stowed';
 import { defaultGame } from '@civ-clone/core-game/defaultGame';
+import { gameForLoad } from '@civ-clone/core-save-game/gameForLoad';
+import { hydrate } from '@civ-clone/core-save-game/hydrate';
+import { registerClasses } from '@civ-clone/core-save-game/registerClasses';
+import { save } from '@civ-clone/core-save-game/save';
 import { expect } from 'chai';
 
 // A world 3 tiles high and 20 wide (it wraps east to west), all one land mass. Units have 10 hit points.
@@ -155,8 +160,33 @@ describe('healRules', (): void => {
       'own:last',
       'base-unit-action-heal:player/turn-start/wake-healed',
       'own:heal',
-      'base-unit-action-heal:player/turn-start/heal-units',
     ]);
+  });
+});
+
+describe('healRules, in a game whose healing rule doesn`t say it heals', (): void => {
+  it('should add no healing of its own once told the game`s rule, and wake straight after it', (): void => {
+    const { game } = setUp();
+
+    // As civ2-unit re-describes base-unit-healing's rule (`describedRule`): no `heals_units`.
+    game.rules.register(
+      new TurnStart(
+        'civ2:heal-units',
+        new High(),
+        new Description({ type: 'heals' }),
+        new Effect(() => undefined)
+      ),
+      new TurnStart('civ2:reset-units', new Effect(() => undefined))
+    );
+
+    registerHeal(game, { after: 'civ2:heal-units' });
+
+    expect(game.rules.get(TurnStart).map((rule) => rule.id())).to.eql([
+      'civ2:heal-units',
+      'base-unit-action-heal:player/turn-start/wake-healed',
+      'civ2:reset-units',
+    ]);
+    expect(game.rules.get(Moved)).to.eql([]);
   });
 });
 
@@ -182,6 +212,16 @@ describe('HealUnit', (): void => {
 
     expect(damaged.busy()).to.be.instanceOf(Healing);
     expect(healActionOf(damaged)).to.undefined;
+  });
+
+  it('should not be offered to cargo stowed aboard a transport', (): void => {
+    const { at, game, unit } = setUp(),
+      cargo = unit(at(3), 4);
+
+    registerHeal(game);
+    cargo.setBusy(new Stowed());
+
+    expect(healActionOf(cargo)).to.undefined;
   });
 
   it('should hold the unit: inactive, no moves, busy, and not counted as a move', (): void => {
@@ -214,6 +254,33 @@ describe('HealUnit', (): void => {
       busyRegistryInstance.rebuild('Healing', unit(at(1)))
     ).to.be.instanceOf(Healing);
     expect(healing().validate()).to.false;
+  });
+});
+
+describe('a healing unit, saved', (): void => {
+  it('should load still healing', (): void => {
+    const { at, city, game, player, unit } = setUp(),
+      healer = unit(at(2), 4);
+
+    game.engine.registerPlugins({ '@civ-clone/base-unit-action-heal': 'test' });
+    registerClasses(game);
+    game.classes.register(Terrain, Unit, City);
+    city(at(2));
+    registerHeal(game);
+    healer.action(healActionOf(healer)!);
+
+    const file = save(game, { name: 'test', createdAt: 0 }),
+      loaded = gameForLoad(game);
+
+    hydrate(file, loaded);
+
+    const [restored] = loaded.units
+      .entries()
+      .filter((candidate: Unit): boolean => candidate.id() === healer.id());
+
+    expect(restored.busy()).to.be.instanceOf(Healing);
+    expect(restored.active()).to.false;
+    expect(restored.damage()).to.equal(4);
   });
 });
 

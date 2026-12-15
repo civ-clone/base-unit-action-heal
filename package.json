@@ -29,6 +29,7 @@
     "ts:compile": "tsc --build tsconfig.json"
   },
   "devDependencies": {
+    "@civ-clone/base-unit-action-embark": "^0.1.6",
     "@civ-clone/base-unit-healing": "^0.1.1",
     "@civ-clone/core-city": "^0.1.28",
     "@civ-clone/core-game": "^0.1.20",
@@ -53,6 +54,7 @@
     "typescript": "^4.0.0"
   },
   "peerDependencies": {
+    "@civ-clone/base-unit-action-embark": "^0.1.6",
     "@civ-clone/base-unit-healing": "^0.1.1",
     "@civ-clone/core-city": "^0.1.28",
     "@civ-clone/core-game": "^0.1.20",

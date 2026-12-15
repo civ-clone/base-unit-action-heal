@@ -10,6 +10,7 @@ const Effect_1 = require("@civ-clone/core-rule/Effect");
 const HealUnit_1 = require("./HealUnit");
 const Healing_1 = require("./Rules/Healing");
 const Low_1 = require("@civ-clone/core-rule/Priorities/Low");
+const Stowed_1 = require("@civ-clone/base-unit-action-embark/Busy/Stowed");
 const TurnStart_1 = require("@civ-clone/core-player/Rules/TurnStart");
 const TileOwner_1 = require("@civ-clone/core-territory/TileOwner");
 /** How far from one of its player's cities a unit heals faster by default (as Civilization II's land units do). */
@@ -62,7 +63,7 @@ const healingRuleId = (game) => {
     var _a, _b;
     return (_b = (_a = game.rules
         .get(TurnStart_1.default)
-        .find((rule) => rule.id() !== null && healsUnits(rule))) === null || _a === void 0 ? void 0 : _a.id()) !== null && _b !== void 0 ? _b : null;
+        .find((rule) => rule.enabled() && rule.id() !== null && healsUnits(rule))) === null || _a === void 0 ? void 0 : _a.id()) !== null && _b !== void 0 ? _b : null;
 };
 exports.healingRuleId = healingRuleId;
 /** Whether an enemy unit (one of another player's) is on a tile next to `unit`. */
@@ -81,7 +82,7 @@ exports.enemyBeside = enemyBeside;
  * - otherwise, an action rule offering `HealUnit` on the unit's own tile to a damaged unit not already healing, with
  *   or without moves left; and a `TurnStart` rule, placed `After` the game's own healing rule, that wakes each of the
  *   player's healing units that has no damage left, or has an enemy beside it, as Sleep is woken;
- * - and, in a game that heals none of its own, `defaultHealingRules` too.
+ * - and, in a game that heals none of its own (and names no healing rule as `after`), `defaultHealingRules` too.
  *
  * Heal takes over nothing of a game's own healing: it only holds the unit while that works. Register these after the
  *  game's own rules.
@@ -91,13 +92,15 @@ const healRules = (game, { prefix = 'base-unit-action-heal', after } = {}) => {
     if (!(0, capabilities_1.hasHitPoints)(game)) {
         return [];
     }
-    const defaults = (0, capabilities_1.hasHealing)(game)
+    const defaults = after !== undefined || (0, capabilities_1.hasHealing)(game)
         ? []
         : (0, exports.defaultHealingRules)(game, { prefix }), placedAfter = (_c = (_a = after !== null && after !== void 0 ? after : (0, exports.healingRuleId)(game)) !== null && _a !== void 0 ? _a : (_b = defaults
         .find((rule) => rule instanceof TurnStart_1.default && rule.id() !== null)) === null || _b === void 0 ? void 0 : _b.id()) !== null && _c !== void 0 ? _c : null;
     return [
         ...defaults,
-        new Action_1.Action(`${prefix}:unit/action/heal`, Action_1.isCurrentTile, new Criterion_1.default((unit) => unit.damage() > 0), new Criterion_1.default((unit) => !(unit.busy() instanceof Healing_1.default)), new Effect_1.default((unit, to, from) => new HealUnit_1.default(from, to, unit, game.rules))),
+        new Action_1.Action(`${prefix}:unit/action/heal`, Action_1.isCurrentTile, new Criterion_1.default((unit) => unit.damage() > 0), new Criterion_1.default((unit) => !(unit.busy() instanceof Healing_1.default)), 
+        // Not cargo aboard a transport: it is woken by unloading, and a transport leaving port takes only what's stowed.
+        new Criterion_1.default((unit) => !(unit.busy() instanceof Stowed_1.default)), new Effect_1.default((unit, to, from) => new HealUnit_1.default(from, to, unit, game.rules))),
         new TurnStart_1.default(`${prefix}:player/turn-start/wake-healed`, 
         // Without a healing rule to follow, after the rules at the usual priorities.
         placedAfter === null ? new Low_1.default() : new After_1.default(placedAfter), new Effect_1.default((player) => game.units.getByPlayer(player).forEach((unit) => {
@@ -108,6 +111,7 @@ const healRules = (game, { prefix = 'base-unit-action-heal', after } = {}) => {
             }
             unit.setBusy(null);
             unit.setActive(true);
+            unit.setWaiting(false);
         }))),
     ];
 };
