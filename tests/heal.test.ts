@@ -28,7 +28,8 @@ import World from '@civ-clone/core-world/World';
 import { Yield as YieldRule } from '@civ-clone/core-unit/Rules/Yield';
 import YieldValue from '@civ-clone/core-yield/Yield';
 import { instance as busyRegistryInstance } from '@civ-clone/core-unit/BusyRegistry';
-import Stowed from '@civ-clone/base-unit-action-embark/Busy/Stowed';
+import { ITransport } from '@civ-clone/core-unit-transport/Transport';
+import TransportManifest from '@civ-clone/core-unit-transport/TransportManifest';
 import { defaultGame } from '@civ-clone/core-game/defaultGame';
 import { gameForLoad } from '@civ-clone/core-save-game/gameForLoad';
 import { hydrate } from '@civ-clone/core-save-game/hydrate';
@@ -190,6 +191,81 @@ describe('healRules, in a game whose healing rule doesn`t say it heals', (): voi
   });
 });
 
+describe('healRules, placing the wake', (): void => {
+  it('should refuse an `after` that names no registered TurnStart rule', (): void => {
+    const { game } = setUp();
+
+    game.rules.register(new Moved('own:moved', new Effect(() => undefined)));
+
+    expect(() => healRules(game, { after: 'own:missing' })).to.throw(TypeError);
+    expect(() => healRules(game, { after: 'own:moved' })).to.throw(TypeError);
+  });
+
+  it('should wake late when the game heals by a rule with no id', (): void => {
+    const { game } = setUp();
+
+    game.rules.register(
+      new TurnStart(
+        new High(),
+        new Description({ type: 'heals_units' }),
+        new Effect(() => undefined)
+      ),
+      new TurnStart('own:reset-units', new Effect(() => undefined))
+    );
+
+    registerHeal(game);
+
+    expect(game.rules.get(TurnStart).map((rule) => rule.id())).to.eql([
+      null,
+      'own:reset-units',
+      'base-unit-action-heal:player/turn-start/wake-healed',
+    ]);
+  });
+
+  it('should keep a healing unit inactive through a turn start that resets units, until it has healed', (): void => {
+    const { at, game, player, turnStart, unit } = setUp(),
+      healer = unit(at(10), 2);
+
+    // As base-player's `resetUnits` does a unit that's busy: only its busy rule, if that applies.
+    game.rules.register(
+      new TurnStart(
+        'own:reset-units',
+        new Effect((player: Player) =>
+          game.units.getByPlayer(player).forEach((unit: Unit) => {
+            unit.moves().set(1);
+
+            const busy = unit.busy();
+
+            if (busy === null) {
+              unit.setActive(true);
+
+              return;
+            }
+
+            if (busy.validate()) {
+              busy.process();
+            }
+          })
+        )
+      )
+    );
+    registerHeal(game);
+    healer.action(healActionOf(healer)!);
+
+    turnStart(player);
+
+    expect(healer.damage()).to.equal(1);
+    expect(healer.active()).to.false;
+    expect(healer.busy()).to.be.instanceOf(Healing);
+
+    turnStart(player);
+
+    expect(healer.damage()).to.equal(0);
+    expect(healer.active()).to.true;
+    expect(healer.busy()).to.null;
+  });
+});
+
 describe('HealUnit', (): void => {
   it('should be offered on its own tile to a damaged unit not already healing, with or without moves', (): void => {
     const { at, game, unit } = setUp(),
@@ -214,12 +290,19 @@ describe('HealUnit', (): void => {
     expect(healActionOf(damaged)).to.undefined;
   });
 
-  it('should not be offered to cargo stowed aboard a transport', (): void => {
+  it('should not be offered to cargo aboard a transport', (): void => {
     const { at, game, unit } = setUp(),
       cargo = unit(at(3), 4);
 
     registerHeal(game);
-    cargo.setBusy(new Stowed());
+    expect(healActionOf(cargo)).to.be.instanceOf(HealUnit);
+
+    // Aboard, asleep (stowed) or awake.
+    const ship = unit(at(3));
+
+    game.transports.register(
+      new TransportManifest(ship as unknown as ITransport, cargo, at(3))
+    );
 
     expect(healActionOf(cargo)).to.undefined;
   });

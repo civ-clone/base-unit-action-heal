@@ -10,6 +10,7 @@ export type HealGame = Pick<
   | 'cities'
   | 'landMasses'
   | 'rules'
+  | 'transports'
   | 'unitImprovements'
   | 'units'
 >;

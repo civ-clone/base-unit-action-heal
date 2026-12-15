@@ -13,7 +13,7 @@ called (core-unit-promotion's `hasHitPoints` and `hasHealing`), so call it after
 
 - **no hit points** (Civilization I): nothing.
 - **hit points:**
-  - `HealUnit` is offered on the unit's own tile to a damaged unit that isn't already healing or stowed aboard a
+  - `HealUnit` is offered on the unit's own tile to a damaged unit that isn't already healing or aboard a
     transport, with or without moves left. Doing it makes the unit inactive with no moves left and busy `Healing`, as Sleep does. It isn't a move, so
     the game's own healing applies to it as to any unit left where it is.
   - A `TurnStart` rule, placed `After` the game's own healing rule (the turn-start rule that says it heals units,
@@ -24,6 +24,9 @@ called (core-unit-promotion's `hasHitPoints` and `hasHealing`), so call it after
   too, base-unit-healing's `healingRules` with a unit
   that didn't move healing a tenth of its hit points a turn outside its player's territory, 2 tenths in it or within 3
   tiles of one of their cities, and 4 tenths in one of their cities.
+
+`after` must name a registered `TurnStart` rule (it's refused otherwise). With no healing rule that has an id, the wake
+comes late, after the rules at the usual priorities.
 
 A game whose healing rule doesn't say it heals units passes that rule's id as `after`, or it is given default healing as
 well as its own. Civilization II's (`civ2-unit:player/turn-start/heal-units`) is one: civ2-unit 0.1.23 re-describes it

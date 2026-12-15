@@ -21,7 +21,6 @@ import Low from '@civ-clone/core-rule/Priorities/Low';
 import Moved from '@civ-clone/core-unit/Rules/Moved';
 import Player from '@civ-clone/core-player/Player';
 import Rule from '@civ-clone/core-rule/Rule';
-import Stowed from '@civ-clone/base-unit-action-embark/Busy/Stowed';
 import Tile from '@civ-clone/core-world/Tile';
 import TurnStart from '@civ-clone/core-player/Rules/TurnStart';
 import Unit from '@civ-clone/core-unit/Unit';
@@ -34,6 +33,7 @@ export type HealGame = Pick<
   | 'cities'
   | 'landMasses'
   | 'rules'
+  | 'transports'
   | 'unitImprovements'
   | 'units'
 >;
@@ -164,6 +164,16 @@ export const healRules = (
     return [];
   }
 
+  // A rule named that isn't there would take the defaults away and leave nothing healing.
+  if (
+    after !== undefined &&
+    !(game.rules.getById(after) instanceof TurnStart)
+  ) {
+    throw new TypeError(
+      `base-unit-action-heal: 'after' names '${after}', which is no registered TurnStart rule: register the game's own rules first.`
+    );
+  }
+
   const defaults =
       after !== undefined || hasHealing(game)
         ? []
@@ -185,8 +195,8 @@ export const healRules = (
       isCurrentTile,
       new Criterion((unit: Unit): boolean => unit.damage() > 0),
       new Criterion((unit: Unit): boolean => !(unit.busy() instanceof Healing)),
-      // Not cargo aboard a transport: it is woken by unloading, and a transport leaving port takes only what's stowed.
-      new Criterion((unit: Unit): boolean => !(unit.busy() instanceof Stowed)),
+      // Not cargo aboard a transport, asleep or awake: it moves with the transport, so it would never heal.
+      new Criterion((unit: Unit): boolean => !game.transports.hasUnit(unit)),
       new Effect(
         (unit: Unit, to: Tile, from: Tile): HealUnit =>
           new HealUnit(from, to, unit, game.rules)
@@ -195,7 +205,7 @@ export const healRules = (
     new TurnStart(
       `${prefix}:player/turn-start/wake-healed`,
       // Without a healing rule to follow, after the rules at the usual priorities.
-      placedAfter === null ? new Low() : new After(placedAfter),
+      placedAfter === null ? new Low() : new After(placedAfter, new Low()),
       new Effect((player: Player): void =>
         game.units.getByPlayer(player).forEach((unit: Unit): void => {
           if (
